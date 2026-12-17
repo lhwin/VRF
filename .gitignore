@@ -1,0 +1,20 @@
+__pycache__/
+.vscode
+*.py[cod]
+.venv/
+venv/
+
+# 训练产物
+output/
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+
+# 日志与临时文件
+*.log
+logs/
+wandb/
+.DS_Store
+Thumbs.db
+

@@ -1,0 +1,19 @@
+# VRF 基础超参数
+vrf:
+  hidden_dim: 256          # 场维度
+  ode_steps: 5             # ODE演化步数
+  dt: 0.2                  # 步长
+  diffusion_weight: 0.5    # 扩散项权重
+  mlp_weight: 0.5          # 非线性项权重
+  output_tokens: 64        # 输出视觉token数量
+  pool_size: 8             # 自适应池化后空间尺寸 (8x8=64)
+  use_hamiltonian: false   # 是否使用哈密顿动力学
+
+training:
+  lr: 1e-4
+  batch_size: 32
+  epochs: 10
+  lambda_rev: 0.1          # 可逆性损失权重
+  warmup_steps: 500
+  max_grad_norm: 1.0
+  seed: 42

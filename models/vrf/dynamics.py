@@ -34,6 +34,15 @@ class FieldDynamics(nn.Module):
             nn.Linear(hidden_dim * 4, hidden_dim)
         )
 
+    def init_field(self, F):
+        """从ViT特征初始化场 ϕ_0"""
+        phi_0 = self.field_proj(F)          # [B, N, C]
+        B, N, C = phi_0.shape
+        side = int(N ** 0.5)               # 256 -> 16
+        phi_0 = phi_0.view(B, side, side, C)  # [B, H, W, C]
+        return phi_0
+
+
     def forward(self, phi, F):
         """
         Args:
@@ -42,6 +51,9 @@ class FieldDynamics(nn.Module):
         Returns:
             dphi_dt: 场变化率 [B, H, W, C]
         """
+        # B, HW, C = phi.shape
+        # side = int(HW ** 0.5) 
+        # phi = phi.view(B, side, side, C)  # [B,H,W,C]
         B, H, W, C = phi.shape
 
         # 1. 图像力注入（交叉注意力）

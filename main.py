@@ -1,6 +1,18 @@
-import deepspeed
+import argparse
 import json
+
+import torch
+import torchvision.transforms as T
+import deepspeed
+from torch.utils.data import DataLoader
 from torch.utils.data.distributed import DistributedSampler
+from transformers import AutoTokenizer, AutoProcessor
+
+from utils.utils import load_config
+from data.vqa_v2 import VQADataset
+from models.qwen_adapter import VRFQwen
+from trainers.base_trainer import compute_reversibility_loss
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -16,6 +28,13 @@ def main():
         vrf_config=config['vrf'],
     )
 
+    processor = AutoProcessor.from_pretrained(
+        config['model']['qwen_model_name'],
+        trust_remote_code=True,
+    )
+    processor.image_processor.min_pixels = 448 * 448   # 200704
+    processor.image_processor.max_pixels = 448 * 448
+    
     trainable = [p for p in model.parameters() if p.requires_grad]
     ds_config = json.load(open(config['deepspeed']['config_path']))
 
@@ -36,7 +55,8 @@ def main():
         config['data']['data_root'],
         config['data']['ann_file'],
         config['data']['ques_file'],
-        transform=transform,
+        processor=processor,
+        max_length=32,
     )
     sampler = DistributedSampler(dataset, shuffle=True)
     dataloader = DataLoader(
@@ -54,22 +74,23 @@ def main():
     for epoch in range(config['training']['epochs']):
         sampler.set_epoch(epoch)
         model_engine.train()
-        for step, (images, questions, answers) in enumerate(dataloader):
-            images = images.to(device)
+        for step, (pixel_values, image_grid_thw, questions, answers) in enumerate(dataloader):
+            pixel_values = pixel_values.to(device)
+            image_grid_thw = image_grid_thw.to(device) if image_grid_thw is not None else None
+            
             text = tokenizer(questions, return_tensors='pt', padding=True,
                              truncation=True, max_length=32).to(device)
             labels = tokenizer(answers, return_tensors='pt', padding=True,
                                truncation=True, max_length=16).input_ids.to(device)
 
-            outputs, phi_0, phi_T = model_engine(
-                images=images,
+            outputs, phi_0, phi_T, F = model_engine(
+                pixel_values=pixel_values,
+                grid_thw=image_grid_thw,
                 input_ids=text.input_ids,
                 attention_mask=text.attention_mask,
                 labels=labels,
             )
             lm_loss = outputs.loss
-            with torch.no_grad():
-                F = model_engine.module.vision_encoder(images).last_hidden_state
             rev_loss, metrics = compute_reversibility_loss(
                 phi_0, phi_T, F, model_engine.module.vrf_resampler
             )
@@ -87,3 +108,6 @@ def main():
         if model_engine.local_rank == 0 and (epoch + 1) % config['output']['save_every'] == 0:
             ckpt_dir = f"{config['output']['output_dir']}/epoch{epoch+1}"
             model_engine.save_checkpoint(ckpt_dir)
+
+if __name__ == "__main__":
+    main()

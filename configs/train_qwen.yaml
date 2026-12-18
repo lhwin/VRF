@@ -1,5 +1,5 @@
 model:
-  qwen_model_name: "Qwen/Qwen2-VL-2B-Instruct"   # 2B 调试，7B 需 ZeRO-3/offload
+  qwen_model_name: "/data/models/Qwen2-VL-2B-Instruct"   # 2B 调试，7B 需 ZeRO-3/offload
   freeze_vision: true
   freeze_llm: true
 

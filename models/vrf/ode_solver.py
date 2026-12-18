@@ -21,6 +21,9 @@ class RevODESolver(nn.Module):
             phi_T: 演化后的场
         """
         dt = -self.dt if reverse else self.dt
+        B, HW, C = phi_0.shape
+        side = int(HW**0.5)
+        phi_0 = phi_0.view(B, side, side, C)
         phi = phi_0
         for _ in range(self.steps):
             dphi = self.dynamics(phi, F)

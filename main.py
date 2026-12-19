@@ -14,6 +14,33 @@ from models.qwen_adapter import VRFQwen
 from trainers.base_trainer import compute_reversibility_loss
 
 
+def build_qa_batch(questions, answers, tokenizer, device, max_len=64):
+    """把 QA 拼成一条序列：labels 只对答案部分计 loss，padding 为 -100。"""
+    pad_id = tokenizer.pad_token_id
+    eos_id = tokenizer.eos_token_id
+    seqs, labs = [], []
+    for q, a in zip(questions, answers):
+        q_ids = tokenizer(q, add_special_tokens=False).input_ids
+        a_ids = tokenizer(a, add_special_tokens=False).input_ids
+        ids = (q_ids + a_ids + [eos_id])[:max_len]
+        lab = ([-100] * len(q_ids) + a_ids + [eos_id])[:max_len]
+        seqs.append(ids)
+        labs.append(lab)
+
+    L = max(len(x) for x in seqs)
+    input_ids, labels, attn = [], [], []
+    for ids, lab in zip(seqs, labs):
+        n = L - len(ids)
+        input_ids.append(ids + [pad_id] * n)
+        labels.append(lab + [-100] * n)
+        attn.append([1] * len(ids) + [0] * n)
+    return (
+        torch.tensor(input_ids, device=device),
+        torch.tensor(attn, device=device),
+        torch.tensor(labels, device=device),
+    )
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--config', type=str, default='configs/train_qwen.yaml')
@@ -78,16 +105,14 @@ def main():
             pixel_values = pixel_values.to(device)
             image_grid_thw = image_grid_thw.to(device) if image_grid_thw is not None else None
             
-            text = tokenizer(questions, return_tensors='pt', padding=True,
-                             truncation=True, max_length=32).to(device)
-            labels = tokenizer(answers, return_tensors='pt', padding=True,
-                               truncation=True, max_length=16).input_ids.to(device)
+            input_ids, attention_mask, labels = build_qa_batch(
+                questions, answers, tokenizer, device, max_len=64)
 
             outputs, phi_0, phi_T, F = model_engine(
                 pixel_values=pixel_values,
                 grid_thw=image_grid_thw,
-                input_ids=text.input_ids,
-                attention_mask=text.attention_mask,
+                input_ids=input_ids,
+                attention_mask=attention_mask,
                 labels=labels,
             )
             lm_loss = outputs.loss
@@ -97,7 +122,7 @@ def main():
             loss = lm_loss + config['training']['lambda_rev'] * rev_loss
 
             model_engine.backward(loss)
-            model_engine.clip_grad_norm_(config['training']['max_grad_norm'])
+            # model_engine.clip_grad_norm_(config['training']['max_grad_norm'])
             model_engine.step()
 
             if step % config['output']['log_every'] == 0 and model_engine.local_rank == 0:

@@ -23,7 +23,7 @@ data:
 training:
   lr: 1e-4
   weight_decay: 0.01
-  batch_size: 16
+  batch_size: 4
   grad_accum_steps: 4
   epochs: 10
   lambda_rev: 0.1

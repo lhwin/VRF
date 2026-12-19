@@ -9,10 +9,13 @@
 ## 方法
 
 ```
-图像 ──ViT(冻结)──> F [B,H,W,D]
+图像 ──Qwen2-VL Processor──> pixel_values [N_patch, 1176] + grid_thw [t,h,w]
                      │
                      ▼
-        field_proj:  F → φ₀  [B,H,W,C]        （初始场）
+          Qwen2-VL ViT(冻结) ──> F [B, N_tok, D]
+                     │
+                     ▼
+        field_proj + reshape:  F → φ₀  [B,H,W,C]        （初始场）
                      │
                      ▼
    dφ/dt = CrossAttn(φ, F) + w_d·Diffusion(φ) + w_m·MLP(φ)
@@ -25,12 +28,19 @@
                      │
                      ▼
            视觉 token [B, pool_size², C] ──token_adapter──> LLM 嵌入空间
+                     │
+                     ▼
+       [视觉 token ‖ 文本 token] ──> Qwen2-VL 语言模型 ──> lm_loss
+                     │
+                     ▼
+       逆向 ODE: φ_T → φ₀_recon，rev_loss = MSE(φ₀_recon, φ₀)
 ```
 
 - **图像力注入**：`nn.MultiheadAttention`，以场为 query、ViT 特征为 key/value。
 - **扩散项**：两层 3×3 卷积 + GroupNorm + SiLU，用于空间平滑。
 - **自相互作用**：两层 MLP，模拟非线性共振。
 - **可逆性损失**：从 φ_T 反向演化重构 φ₀，`MSE(φ₀_recon, φ₀)`，并换算 PSNR 作为信息保真度指标。
+- **总损失**：`loss = lm_loss + lambda_rev * rev_loss`。
 - **哈密顿动力学**（`models/vrf/hamiltonian.py`）：辛结构版本的规划实现，目前尚未接入。
 
 训练时**冻结** Qwen2-VL 的视觉塔与语言模型，只训练 VRF 重采样器和 `token_adapter`。
@@ -57,13 +67,16 @@ vrf_qwen2.0/
 │   ├── base_trainer.py      # 可逆性损失 & PSNR
 │   └── vqa_trainer.py       # 单卡训练循环（当前入口未使用）
 ├── data/
-│   ├── vqa_v2.py            # VQA v2 数据集
-│   └── coco_caption.py       # COCO Caption 数据集
+│   ├── vqa_v2.py            # VQA v2 数据集（Qwen2-VL processor 预处理）
+│   └── coco_caption.py      # COCO Caption 数据集
 ├── utils/
+│   ├── utils.py             # load_config（YAML）
 │   ├── metric.py            # PSNR / 信息保留率
 │   └── visualize.py         # 场能量演化可视化
-└── scripts/
-    └── train.sh             # 4 卡 DeepSpeed 启动脚本
+├── scripts/
+│   ├── train.sh             # 4 卡 DeepSpeed 启动脚本
+│   └── single_train.sh      # 单卡调试入口
+└── run_env.sh               # 激活训练虚拟环境
 ```
 
 ---
@@ -71,13 +84,12 @@ vrf_qwen2.0/
 ## 环境依赖
 
 - Python ≥ 3.10
-- PyTorch（CUDA）
-- transformers（支持 Qwen2-VL）
-- deepspeed
+- PyTorch（CUDA）、transformers（支持 Qwen2-VL，验证于 4.54.0）
+- deepspeed（验证于 0.16.7）
 - torchvision、PyYAML、tqdm、matplotlib、Pillow
-- 建议使用多卡 GPU 环境（`scripts/train.sh` 默认 4 卡）
+- wandb（可选，用于训练监控）
 
-> 项目目前没有 `requirements.txt`，依赖需自行安装。
+> 项目目前没有 `requirements.txt`，依赖需自行安装。本机训练环境为 `/root/vrf` 虚拟环境（`source run_env.sh` 激活）。
 
 ---
 
@@ -94,6 +106,8 @@ vrf_qwen2.0/
 ```
 
 路径在 `configs/train_qwen.yaml` 的 `data` 段配置。
+
+图像统一 resize 到 448×448 后交给 Qwen2-VL processor，保证每张图 patch 数一致（32×32=1024），才能正常组 batch。
 
 ---
 
@@ -118,9 +132,15 @@ vrf_qwen2.0/
 | `deepspeed` | `config_path` | DeepSpeed 配置文件 |
 | `output` | `output_dir` / `save_every` / `log_every` | 检查点与日志 |
 
+注意 `ds_zero2.json` 中的 batch 参数必须自洽：
+`train_batch_size = train_micro_batch_size_per_gpu × gradient_accumulation_steps × world_size`
+（单卡调试：4×4×1=16；四卡：4×4×4=64）
+
 ---
 
 ## 训练
+
+多卡：
 
 ```bash
 bash scripts/train.sh
@@ -132,29 +152,51 @@ bash scripts/train.sh
 deepspeed --num_gpus=4 main.py --config configs/train_qwen.yaml
 ```
 
+单卡调试（含 VS Code `launch.json` 等价配置）：
+
+```bash
+bash scripts/single_train.sh
+```
+
 检查点由 DeepSpeed 保存到 `output/epoch{N}/`。
+
+---
+
+## 日志与监控（wandb）
+
+训练默认以 **offline** 模式记录（服务器无法直连 wandb 云端）：
+
+```bash
+export WANDB_MODE=offline
+bash scripts/train.sh
+```
+
+记录保存在 `./wandb/offline-run-*` 目录。之后在有网络的环境下上传：
+
+```bash
+wandb sync wandb/offline-run-*
+```
+
+若服务器可联网，去掉 `WANDB_MODE=offline` 并先执行一次 `wandb login`。
+
+记录内容：每 `log_every` 步的 `loss`、`lm_loss`、`rev_loss`、`psnr`、`lr`，仅在 rank0 上记录。
 
 ---
 
 ## 当前状态
 
-项目处于**早期原型阶段，尚不能直接运行**：
+训练链路已跑通（单卡与 4 卡 ZeRO-2 均可启动），ep0 完整训练过万 step，loss 正常下降。
 
-- `main.py` 缺少部分 import 与 `load_config` 定义，执行即 NameError。
-- `vrf` 配置缺少 `vit_dim`，`VRFResampler` 构造会失败。
-- `labels` 与 `inputs_embeds` 序列长度不对齐，交叉熵会报 shape 错误；padding 位未设为 `-100`。
-- `qwen_adapter.py` 用 `AutoModelForCausalLM` 加载 Qwen2-VL，并调用不存在的 `get_vision_model()`；应使用 `Qwen2VLForConditionalGeneration` 与 `model.visual`。
-- `ds_zero2.json` 中大量 `"auto"` 字段需改为具体数值。
-- 图像预处理（ImageNet 均值方差、固定 448）与 Qwen2-VL 自身的 processor 不一致。
+遗留问题：
+
 - `hamiltonian.py` 未接入，`use_hamiltonian` 开关无实际作用。
-- 仓库尚无 git 提交记录。
+- 无验证集划分，只有训练 loss，无法判断过拟合。
+- `configs/base.yaml` 未被读取，实际超参全部来自 `train_qwen.yaml`。
 
 ## TODO
 
-- [ ] 修复 `main.py`，使训练链路可启动
-- [ ] 对齐 labels / attention mask，正确的 labels mask（-100）
-- [ ] 改用 Qwen2-VL 官方 processor 做图像预处理
-- [ ] 避免每步重复计算 ViT 特征
 - [ ] 接入哈密顿动力学
+- [ ] 划分验证集，记录 val loss
 - [ ] 补齐 `requirements.txt`
 - [ ] 在 COCO Caption 上做场演化可视化与可逆性消融
+- [ ] 合并 `base.yaml` 与 `train_qwen.yaml` 的配置加载逻辑

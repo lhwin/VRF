@@ -73,6 +73,17 @@ def main():
     )
     device = model_engine.device
 
+    # wandb：只在 rank0 记录
+    use_wandb = model_engine.local_rank == 0
+    if use_wandb:
+        import wandb
+        wandb.init(
+            project="vrf-qwen",
+            config=config,
+            name=f"{config['model']['qwen_model_name'].split('/')[-1]}-" +
+                 f"lr{config['training']['lr']}-rev{config['training']['lambda_rev']}",
+        )
+
     transform = T.Compose([
         T.Resize((config['data']['image_size'], config['data']['image_size'])),
         T.ToTensor(),
@@ -126,13 +137,26 @@ def main():
             model_engine.step()
 
             if step % config['output']['log_every'] == 0 and model_engine.local_rank == 0:
-                print(f"ep{epoch} step{step} loss={loss.item():.4f} "
-                      f"lm={lm_loss.item():.4f} rev={rev_loss.item():.4f} "
-                      f"psnr={metrics['psnr']:.1f}")
+                global_step = (epoch * len(dataloader) + step) // ds_config["gradient_accumulation_steps"]
+                metrics_log = {
+                    "loss": loss.item(),
+                    "lm_loss": lm_loss.item(),
+                    "rev_loss": rev_loss.item(),
+                    "psnr": metrics["psnr"],
+                    "lr": model_engine.optimizer.param_groups[0]["lr"],
+                }
+                print(f"ep{epoch} step{step} " +
+                      " ".join(f"{k}={v:.4f}" for k, v in metrics_log.items()))
+                if use_wandb:
+                    wandb.log(metrics_log, step=global_step)
 
-        if model_engine.local_rank == 0 and (epoch + 1) % config['output']['save_every'] == 0:
+
+        if (epoch + 1) % config['output']['save_every'] == 0:
             ckpt_dir = f"{config['output']['output_dir']}/epoch{epoch+1}"
             model_engine.save_checkpoint(ckpt_dir)
+
+    if use_wandb:
+        wandb.finish()
 
 if __name__ == "__main__":
     main()

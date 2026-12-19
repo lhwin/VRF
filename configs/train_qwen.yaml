@@ -24,8 +24,8 @@ training:
   lr: 1e-4
   weight_decay: 0.01
   batch_size: 4
-  grad_accum_steps: 4
-  epochs: 10
+  grad_accum_steps: 8
+  epochs: 5
   lambda_rev: 0.1
   warmup_steps: 500
   max_grad_norm: 1.0

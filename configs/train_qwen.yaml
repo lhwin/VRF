@@ -1,7 +1,12 @@
 model:
-  qwen_model_name: "/data/models/Qwen2-VL-2B-Instruct"   # 2B 调试，7B 需 ZeRO-3/offload
+  qwen_model_name: "/data/models/Qwen2-VL-2B-Instruct"
   freeze_vision: true
-  freeze_llm: true
+  freeze_llm: true          # 保持 true：只冻结底模，LoRA 层单独解冻
+  use_lora: true
+  lora_r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  lora_target_modules: ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
 
 vrf:
   hidden_dim: 256

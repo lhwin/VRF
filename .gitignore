@@ -3,10 +3,12 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+.env
 
 # 训练产物
 output/
 checkpoints/
+*.bak
 *.pt
 *.pth
 *.ckpt

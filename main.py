@@ -8,38 +8,10 @@ from torch.utils.data import DataLoader
 from torch.utils.data.distributed import DistributedSampler
 from transformers import AutoTokenizer, AutoProcessor
 
-from utils.utils import load_config
+from utils.utils import load_config, build_qa_batch
 from data.vqa_v2 import VQADataset
 from models.qwen_adapter import VRFQwen
 from trainers.base_trainer import compute_reversibility_loss
-
-
-def build_qa_batch(questions, answers, tokenizer, device, max_len=64):
-    """把 QA 拼成一条序列：labels 只对答案部分计 loss，padding 为 -100。"""
-    pad_id = tokenizer.pad_token_id
-    eos_id = tokenizer.eos_token_id
-    seqs, labs = [], []
-    for q, a in zip(questions, answers):
-        q_ids = tokenizer(q, add_special_tokens=False).input_ids
-        a_ids = tokenizer(a, add_special_tokens=False).input_ids
-        ids = (q_ids + a_ids + [eos_id])[:max_len]
-        lab = ([-100] * len(q_ids) + a_ids + [eos_id])[:max_len]
-        seqs.append(ids)
-        labs.append(lab)
-
-    L = max(len(x) for x in seqs)
-    input_ids, labels, attn = [], [], []
-    for ids, lab in zip(seqs, labs):
-        n = L - len(ids)
-        input_ids.append(ids + [pad_id] * n)
-        labels.append(lab + [-100] * n)
-        attn.append([1] * len(ids) + [0] * n)
-    return (
-        torch.tensor(input_ids, device=device),
-        torch.tensor(attn, device=device),
-        torch.tensor(labels, device=device),
-    )
-
 
 def main():
     parser = argparse.ArgumentParser()
@@ -117,7 +89,8 @@ def main():
             image_grid_thw = image_grid_thw.to(device) if image_grid_thw is not None else None
             
             input_ids, attention_mask, labels = build_qa_batch(
-                questions, answers, tokenizer, device, max_len=64)
+                questions, answers, tokenizer, processor, device, max_len=256)
+
 
             outputs, phi_0, phi_T, F = model_engine(
                 pixel_values=pixel_values,

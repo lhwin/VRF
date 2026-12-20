@@ -15,7 +15,20 @@ class VRFQwen(nn.Module):
         for param in self.qwen.parameters():
             param.requires_grad = False
 
-        # 视觉编码器
+        # 可选：只对 LLM 挂 LoRA，视觉塔不动
+        if lora_config and lora_config.get("use_lora", False):
+            from peft import LoraConfig,get_peft_model
+            lc = LoraConfig(
+                            r=lora_config.get("lora_r", 16),
+                            lora_alpha=lora_config.get("lora_alpha", 32),
+                            lora_dropout=lora_config.get("lora_dropout", 0.05),
+                            target_modules=lora_config["lora_target_modules"],
+                            bias="none",
+                            task_type="CAUSAL_LM",
+                        )
+            self.qwen = get_peft_model(self.qwen, lc)
+            self.qwen.print_trainable_parameters()
+
         self.vision_encoder = self.qwen.visual
 
         # VRF 重采样器
@@ -51,27 +64,13 @@ class VRFQwen(nn.Module):
         visual_embeds = self.token_adapter(visual_tokens)     # [B,N,llm_dim]
 
         # 3. 准备输入嵌入
+        # text_embeds = self.qwen.get_input_embeddings()(input_ids)
+        # inputs_embeds = torch.cat([visual_embeds, text_embeds], dim=1)
         text_embeds = self.qwen.get_input_embeddings()(input_ids)
-        inputs_embeds = torch.cat([visual_embeds, text_embeds], dim=1)
-
-        if attention_mask is not None:
-            vmask = torch.ones(
-                visual_embeds.shape[:2], dtype=attention_mask.dtype,
-                device=attention_mask.device,
-            )
-            full_mask = torch.cat([vmask, attention_mask], dim=1)
-        else:
-            full_mask = torch.ones(
-                inputs_embeds.shape[:2], dtype=torch.long,
-                device=inputs_embeds.device,
-            )
-
-        if labels is not None:
-            vlabels = torch.full(
-                visual_embeds.shape[:2], -100, dtype=labels.dtype,
-                device=labels.device,
-            )
-            labels = torch.cat([vlabels, labels], dim=1)
+        img_mask = (input_ids == 151655)          # [B, L]
+        inputs_embeds = text_embeds.clone()
+        inputs_embeds[img_mask] = visual_embeds.reshape(-1, text_embeds.size(-1)).to(text_embeds.dtype)
+        full_mask = attention_mask
 
         # 4. LLM 前向（模型主干，不自带交叉熵；loss 由 labels 交给完整模型计算）
         outputs = self.qwen(

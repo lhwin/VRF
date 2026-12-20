@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VRF vs Qwen2-VL 答案对比</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #fff; --line: #e3e6ea; --text: #1c2430; --muted: #6b7785;
+    --vrf: #6d4aff; --base: #0f8f8f; --ok: #1e8e3e; --bad: #c5221f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+         background: var(--bg); color: var(--text); }
+  header { padding: 14px 24px; background: #fff; border-bottom: 1px solid var(--line);
+           display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  .nav { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line);
+           background: #fff; cursor: pointer; color: var(--text); }
+  button:hover:not(:disabled) { border-color: #b9c0c9; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--vrf); border-color: var(--vrf); color: #fff; }
+  input[type=number] { font: inherit; width: 84px; padding: 6px 8px; border-radius: 8px;
+                      border: 1px solid var(--line); }
+  main { max-width: 1180px; margin: 22px auto; padding: 0 20px; display: grid;
+         grid-template-columns: 360px 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+          padding: 16px; }
+  .card h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 10px;
+             letter-spacing: .04em; text-transform: uppercase; }
+  #imgWrap { width: 100%; aspect-ratio: 1 / 1; background: #eceff3; border-radius: 8px;
+             overflow: hidden; display: flex; align-items: center; justify-content: center; }
+  #img { width: 100%; height: 100%; object-fit: contain; display: none; }
+  #imgLoading { color: var(--muted); font-size: 14px; }
+  .question { margin-top: 14px; font-size: 16px; line-height: 1.45; }
+  .question .q-label { color: var(--muted); font-size: 13px; margin-right: 6px; }
+  .gtbar { margin-top: 16px; background: #fff; border: 1px solid var(--line); border-radius: 12px;
+           padding: 14px 18px; font-size: 15px; color: var(--muted); }
+  .gtbar b { color: var(--text); font-weight: 700; font-size: 18px; margin-left: 6px; }
+  .idx { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+  .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .answers { grid-template-columns: 1fr; } }
+  .ans-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+              padding: 16px; display: flex; flex-direction: column; min-height: 220px; }
+  .ans-card.vrf { border-top: 3px solid var(--vrf); }
+  .ans-card.base { border-top: 3px solid var(--base); }
+  .ans-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .ans-head .title { font-weight: 600; font-size: 15px; }
+  .ans-card.vrf .title { color: var(--vrf); }
+  .ans-card.base .title { color: var(--base); }
+  .ans-head .desc { font-size: 12px; color: var(--muted); }
+  .ans-head button { margin-left: auto; }
+  .ans-body { flex: 1; font-size: 22px; line-height: 1.35; word-break: break-word;
+              display: flex; align-items: center; }
+  .ans-body.idle { color: var(--muted); font-size: 14px; }
+  .ans-foot { margin-top: 12px; font-size: 13px; color: var(--muted); display: flex;
+              align-items: center; gap: 10px; min-height: 20px; }
+  .tag { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; font-size: 12px;
+         padding: 2px 8px; border-radius: 999px; }
+  .tag.ok { color: var(--ok); background: #e6f4ea; }
+  .tag.bad { color: var(--bad); background: #fce8e6; }
+  .spinner { width: 16px; height: 16px; border: 2px solid #cfd5dc; border-top-color: #4d5a6b;
+             border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .err { color: var(--bad); font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+  .stats { margin-top: 16px; font-size: 13px; color: var(--muted); text-align: center; }
+  .stats b { color: var(--text); }
+</style>
+</head>
+<body>
+<header>
+  <h1>VRF vs Qwen2-VL 答案对比</h1>
+  <span class="sub">左边 VRF 微调 · 右边 Qwen2-VL 零样本</span>
+  <div class="nav">
+    <button id="prev">← 上一题</button>
+    <button id="next">下一题 →</button>
+    <button id="rand">随机</button>
+    <input type="number" id="jump" min="0" placeholder="题号">
+    <button id="go">跳转</button>
+  </div>
+</header>
+
+<main>
+  <section class="card">
+    <div class="idx" id="idxLabel">加载中…</div>
+    <div id="imgWrap">
+      <span id="imgLoading">图片加载中…</span>
+      <img id="img" alt="样本图片">
+    </div>
+    <div class="question"><span class="q-label">问题</span><span id="question">—</span></div>
+  </section>
+
+  <section>
+    <div class="answers">
+      <div class="ans-card vrf" id="card-vrf">
+        <div class="ans-head">
+          <span class="title">VRF 微调</span>
+          <span class="desc">VRF 重采样 + Qwen2-VL</span>
+          <button class="primary" data-rerun="vrf">重新推理</button>
+        </div>
+        <div class="ans-body idle" id="body-vrf">等待推理…</div>
+        <div class="ans-foot" id="foot-vrf"></div>
+      </div>
+
+      <div class="ans-card base" id="card-base">
+        <div class="ans-head">
+          <span class="title">Qwen2-VL</span>
+          <span class="desc">原始零样本基线</span>
+          <button class="primary" data-rerun="base">重新推理</button>
+        </div>
+        <div class="ans-body idle" id="body-base">等待推理…</div>
+        <div class="ans-foot" id="foot-base"></div>
+      </div>
+    </div>
+    <div class="gtbar">Ground Truth（标注答案）：<b id="gt">—</b></div>
+    <div class="stats" id="stats">本次会话：VRF <b>0/0</b> · Qwen2 <b>0/0</b></div>
+  </section>
+</main>
+
+<script>
+const state = {
+  idx: 0,
+  total: 0,
+  cache: {},          // "idx:mode" -> result
+  session: { vrf: { ok: 0, n: 0 }, base: { ok: 0, n: 0 } },
+  requestSeq: 0,      // 防止切换题目后旧响应回写
+};
+
+const $ = id => document.getElementById(id);
+
+function setAnswer(mode, status, result) {
+  const body = $("body-" + mode);
+  const foot = $("foot-" + mode);
+  const btn = document.querySelector(`[data-rerun="${mode}"]`);
+  if (status === "loading") {
+    body.className = "ans-body idle";
+    body.innerHTML = '<span class="spinner"></span>&nbsp;&nbsp;推理中…';
+    foot.innerHTML = "";
+    btn.disabled = true;
+    return;
+  }
+  btn.disabled = false;
+  if (status === "error") {
+    body.className = "ans-body idle";
+    body.textContent = "—";
+    foot.innerHTML = `<span class="err">${escapeHtml(result)}</span>`;
+    return;
+  }
+  // done
+  body.className = "ans-body";
+  body.textContent = result.answer && result.answer.trim() ? result.answer.trim() : "(空)";
+  const tag = result.ok
+    ? '<span class="tag ok">✓ 正确</span>'
+    : '<span class="tag bad">✗ 不正确</span>';
+  foot.innerHTML = `${tag}<span>${result.elapsed}s</span>`;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+function updateStats() {
+  const s = state.session;
+  $("stats").innerHTML =
+    `本次会话：VRF <b>${s.vrf.ok}/${s.vrf.n}</b> · Qwen2 <b>${s.base.ok}/${s.base.n}</b>`;
+}
+
+async function runInference(idx, mode, {force = false} = {}) {
+  const key = `${idx}:${mode}`;
+  const seq = state.requestSeq;
+  if (!force && state.cache[key]) {
+    setAnswer(mode, "done", state.cache[key]);
+    return;
+  }
+  setAnswer(mode, "loading");
+  try {
+    const res = await fetch("/api/infer", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({idx, mode}),
+    });
+    const data = await res.json();
+    if (seq !== state.requestSeq) return;       // 已切换到别的题
+    if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+    if (force || !state.cache[key]) {
+      // 重新推理不重复计入会话统计
+      state.session[mode].n += 1;
+      state.session[mode].ok += data.ok ? 1 : 0;
+      updateStats();
+    }
+    state.cache[key] = data;
+    if (state.idx === idx) setAnswer(mode, "done", data);
+  } catch (e) {
+    if (seq !== state.requestSeq) return;
+    setAnswer(mode, "error", "推理失败：" + e.message);
+  }
+}
+
+async function loadMeta(idx) {
+  const res = await fetch(`/api/meta?idx=${idx}`);
+  const data = await res.json();
+  if (data.error) throw new Error(data.error);
+  state.idx = data.idx;
+  state.total = data.total;
+  $("idxLabel").textContent = `第 ${data.idx + 1} / ${data.total} 题（索引 ${data.idx}）`;
+  $("question").textContent = data.question;
+  $("gt").textContent = data.gt;
+  $("jump").max = data.total - 1;
+}
+
+function showImage(idx) {
+  const img = $("img");
+  const loading = $("imgLoading");
+  img.style.display = "none";
+  loading.style.display = "";
+  loading.textContent = "图片加载中…";
+  const url = `/api/image?idx=${idx}&t=${Date.now()}`;
+  img.onload = () => { loading.style.display = "none"; img.style.display = "block"; };
+  img.onerror = () => { loading.textContent = "图片加载失败"; };
+  img.src = url;
+}
+
+async function goto(idx, {force = false} = {}) {
+  if (state.total > 0) idx = Math.max(0, Math.min(idx, state.total - 1));
+  state.requestSeq += 1;
+  const seq = state.requestSeq;
+  // 先清空答案区为等待状态
+  for (const m of ["vrf", "base"]) {
+    const body = $("body-" + m);
+    body.className = "ans-body idle";
+    body.textContent = "等待推理…";
+    $("foot-" + m).innerHTML = "";
+    document.querySelector(`[data-rerun="${m}"]`).disabled = false;
+  }
+  try {
+    await loadMeta(idx);
+  } catch (e) {
+    $("question").textContent = "加载失败：" + e.message;
+    return;
+  }
+  if (seq !== state.requestSeq) return;
+  showImage(state.idx);
+  // 两道题并行自动出答案（后端有缓存则很快返回）
+  await Promise.all([
+    runInference(state.idx, "vrf", {force}),
+    runInference(state.idx, "base", {force}),
+  ]);
+}
+
+$("prev").onclick = () => goto(state.idx - 1);
+$("next").onclick = () => goto(state.idx + 1);
+$("rand").onclick = () => {
+  let n = Math.floor(Math.random() * state.total);
+  if (n === state.idx && state.total > 1) n = (n + 1) % state.total;
+  goto(n);
+};
+$("go").onclick = () => {
+  const v = parseInt($("jump").value, 10);
+  if (!isNaN(v)) goto(v);
+};
+$("jump").addEventListener("keydown", e => { if (e.key === "Enter") $("go").click(); });
+document.querySelectorAll("[data-rerun]").forEach(btn => {
+  btn.onclick = () => runInference(state.idx, btn.dataset.rerun, {force: true});
+});
+
+updateStats();
+goto(0);
+</script>
+</body>
+</html>

@@ -1,8 +1,6 @@
 # VRF-Qwen2.0
 
 基于 **视觉共振场（Visual Resonance Field, VRF）** 的多模态大模型视觉重采样实验项目。
-
-将 Qwen2-VL 视觉编码器输出的 ViT 特征图视为一个连续场，通过**可逆常微分方程（ODE）**演化到稳态，再池化为固定数量的视觉 token 送入语言模型。可逆性由逆向演化重构初始场的损失来约束，使压缩后的 token 尽量保留原始视觉信息。
 ---
 
 ## 设计思想：视觉共振场（Visual Resonance Field）

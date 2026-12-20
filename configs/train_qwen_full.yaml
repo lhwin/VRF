@@ -1,0 +1,47 @@
+model:
+  qwen_model_name: "/data/models/Qwen2-VL-2B-Instruct"
+  freeze_vision: true
+  freeze_llm: false          # 保持 true：只冻结底模，LoRA 层单独解冻
+  use_lora: false
+  lora_r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  lora_target_modules: ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+
+vrf:
+  hidden_dim: 256
+  ode_steps: 5
+  dt: 0.2
+  diffusion_weight: 0.5
+  mlp_weight: 0.5
+  output_tokens: 64
+  pool_size: 8
+  use_hamiltonian: false
+
+data:
+  data_root: "/data/coco"
+  ann_file: "/data/coco/annotations/vqa_train.json"
+  ques_file: "/data/coco/annotations/vqa_questions.json"
+  image_size: 448
+  num_workers: 4
+
+training:
+  lr: 1e-5
+  weight_decay: 0.01
+  batch_size: 4
+  grad_accum_steps: 8
+  epochs: 2
+  lambda_rev: 0.1
+  warmup_steps: 500
+  max_grad_norm: 1.0
+  seed: 42
+  fp16: false
+  bf16: true
+
+deepspeed:
+  config_path: "configs/ds_zero2.json"
+
+output:
+  output_dir: "/data/models/output/full_qwen"
+  save_every: 1
+  log_every: 50

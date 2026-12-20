@@ -1,6 +1,7 @@
 import argparse
 import json
 
+import os
 import torch
 import torchvision.transforms as T
 import deepspeed
@@ -25,6 +26,7 @@ def main():
     model = VRFQwen(
         qwen_model_name=config['model']['qwen_model_name'],
         vrf_config=config['vrf'],
+        lora_config=config['model'],
     )
 
     processor = AutoProcessor.from_pretrained(
@@ -126,7 +128,27 @@ def main():
 
         if (epoch + 1) % config['output']['save_every'] == 0:
             ckpt_dir = f"{config['output']['output_dir']}/epoch{epoch+1}"
-            model_engine.save_checkpoint(ckpt_dir)
+            model_engine.save_checkpoint(ckpt_dir)          # DeepSpeed 全量分片，用于续训
+
+            if model_engine.local_rank == 0:
+                if config['model'].get('use_lora', False):
+                    # 只存可训练张量：LoRA + resampler + adapter
+                    trainable = {n for n, p in model_engine.module.named_parameters()
+                                if p.requires_grad}
+                    sd = {k: v.detach().cpu()
+                        for k, v in model_engine.module.state_dict().items()
+                        if k in trainable}
+                    out = f"{config['output']['output_dir']}/ckpt/vrf_lora_epoch{epoch+1}.pt"
+                else:
+                    # 原行为：只存 VRF 相关张量
+                    sd = {k: v.detach().cpu()
+                        for k, v in model_engine.module.state_dict().items()
+                        if k.startswith(('vrf_resampler', 'token_adapter'))}
+                    out = f"{config['output']['output_dir']}/ckpt/vrf_epoch{epoch+1}.pt"
+
+                os.makedirs(os.path.dirname(out), exist_ok=True)
+                torch.save(sd, out)
+                print(f"[ckpt] saved {len(sd)} tensors -> {out}")
 
     if use_wandb:
         wandb.finish()

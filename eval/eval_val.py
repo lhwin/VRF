@@ -101,12 +101,14 @@ def vrf_visual_embeds(model, pixel_values, grid_thw, input_ids, attention_mask):
         F = model.vision_encoder(pv.reshape(B * Np, D), grid_thw=grid)
         F = F.reshape(B, F.shape[0] // B, -1)
         tokens, _, _ = model.vrf_resampler(F)
-        ve = model.token_adapter(tokens)
+        ve = model.token_adapter(tokens)                    # [B, 64, D]
         te = model.qwen.get_input_embeddings()(input_ids)
-        inputs_embeds = torch.cat([ve, te], dim=1)
-        full_mask = torch.cat([
-            torch.ones(ve.shape[:2], dtype=attention_mask.dtype, device=attention_mask.device),
-            attention_mask], dim=1)
+        mask = (input_ids == 151655)                        # <|image_pad|> 占位位置
+        assert int(mask.sum()) == ve.shape[0] * ve.shape[1], \
+            f"image_pad count {int(mask.sum())} != visual tokens {ve.shape[0] * ve.shape[1]}"
+        inputs_embeds = te.clone()
+        inputs_embeds[mask] = ve.reshape(-1, te.size(-1)).to(te.dtype)
+        full_mask = attention_mask
     return inputs_embeds, full_mask
 
 
@@ -133,16 +135,23 @@ def run_vrf(model, processor, tokenizer, samples, prompt_tpl, max_new_tokens):
         p = processor(text=question, images=image, return_tensors="pt")
         pixel_values = p["pixel_values"].unsqueeze(0).to(DEVICE)
         grid_thw = p["image_grid_thw"].unsqueeze(0).to(DEVICE)
-        # prompt = prompt_tpl.format(question=question)
-        # enc = tokenizer(prompt, return_tensors="pt", add_special_tokens=False).to(DEVICE)
 
-        msgs = [{"role": "user", "content": [{"type": "text", "text": question}]}]
+        # 与训练一致的 chat 模板（含 image 占位符），并把单个 <|image_pad|> 展开成 64 个，
+        # 与 VRF 输出的 64 个视觉 token 一一对应
+        msgs = [{"role": "user", "content": [
+            {"type": "image"}, {"type": "text", "text": question}]}]
         prompt = processor.apply_chat_template(
             msgs, tokenize=False, add_generation_prompt=True)
-        enc = tokenizer(prompt, return_tensors="pt", add_special_tokens=False).to(DEVICE)
+        ids = tokenizer(prompt, add_special_tokens=False).input_ids
+        pad_id = tokenizer.convert_tokens_to_ids("<|image_pad|>")
+        expanded = []
+        for t in ids:
+            expanded.extend([pad_id] * 64 if t == pad_id else [t])
+        enc_ids = torch.tensor([expanded], dtype=torch.long, device=DEVICE)
+        enc_mask = torch.ones_like(enc_ids)
 
         inputs_embeds, attention_mask = vrf_visual_embeds(
-            model, pixel_values, grid_thw, enc.input_ids, enc.attention_mask)
+            model, pixel_values, grid_thw, enc_ids, enc_mask)
         with torch.no_grad():
             out = model.qwen.generate(
                 inputs_embeds=inputs_embeds,
@@ -161,7 +170,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="configs/train_qwen.yaml")
     ap.add_argument("--mode", choices=["base", "vrf"], default="vrf")
-    ap.add_argument("--ckpt", default="output/ckpt/vrf_epoch1.pt")
+    ap.add_argument("--ckpt", default=None,
+                    help="不指定则按 use_lora 自动选（LoRA: output/ckpt/vrf_lora_epoch5.pt）")
     ap.add_argument("--num", type=int, default=200)
     ap.add_argument("--start", type=int, default=0)
     ap.add_argument("--prompt", default="Question: {question}\nAnswer:",
@@ -190,10 +200,24 @@ def main():
             name, torch_dtype=torch.bfloat16, device_map="cuda")
         preds = run_base(model, processor, tokenizer, samples, args.prompt, args.max_new_tokens)
     else:
-        model = VRFQwen(qwen_model_name=name, vrf_config=config["vrf"])
+        use_lora = config["model"].get("use_lora", False)
+        model = VRFQwen(
+            qwen_model_name=name,
+            vrf_config=config["vrf"],
+            lora_config=config["model"] if use_lora else None,
+        )
+        if args.ckpt is None:
+            args.ckpt = ("output/ckpt/vrf_lora_epoch5.pt" if use_lora
+                         else "output/ckpt/vrf_epoch1.pt")
         sd = torch.load(args.ckpt, map_location="cpu", weights_only=False)
         missing, unexpected = model.load_state_dict(sd, strict=False)
-        print(f"[eval] loaded {len(sd)} tensors, missing={len(missing)}, unexpected={len(unexpected)}", flush=True)
+        print(f"[eval] ckpt={args.ckpt} loaded {len(sd)} tensors, "
+              f"missing={len(missing)}, unexpected={len(unexpected)}", flush=True)
+        if use_lora:
+            lora_missing = [k for k in missing if "lora_" in k]
+            print(f"[eval] missing lora keys: {len(lora_missing)}"
+                  + (f" e.g. {lora_missing[:3]}" if lora_missing else ""), flush=True)
+            assert not unexpected, f"unexpected keys: {unexpected[:3]}"
         model.vrf_resampler.to(torch.bfloat16)
         model.token_adapter.to(torch.bfloat16)
         model = model.to("cuda").eval()

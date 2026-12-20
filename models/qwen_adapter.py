@@ -5,15 +5,21 @@ from .vrf.resampler import VRFResampler
 
 
 class VRFQwen(nn.Module):
-    def __init__(self, qwen_model_name="Qwen/Qwen2-VL-7B-Instruct", vrf_config=None):
+    def __init__(self, qwen_model_name="Qwen/Qwen2-VL-7B-Instruct", vrf_config=None, lora_config=None):
         super().__init__()
         self.qwen = Qwen2VLForConditionalGeneration.from_pretrained(
             qwen_model_name,
             torch_dtype=torch.bfloat16,
         )
         # 冻结所有参数
+
+        freeze_llm = lora_config.get("freeze_llm", False)
+        freeze_vision= lora_config.get("freeze_vision", False)
         for param in self.qwen.parameters():
-            param.requires_grad = False
+            param.requires_grad = not freeze_llm
+        if freeze_vision:
+            for param in self.qwen.visual.parameters():
+                param.requires_grad = False
 
         # 可选：只对 LLM 挂 LoRA，视觉塔不动
         if lora_config and lora_config.get("use_lora", False):

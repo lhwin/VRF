@@ -26,11 +26,11 @@ data:
   num_workers: 4
 
 training:
-  lr: 1e-4
+  lr: 1e-5
   weight_decay: 0.01
   batch_size: 4
   grad_accum_steps: 8
-  epochs: 5
+  epochs: 2
   lambda_rev: 0.1
   warmup_steps: 500
   max_grad_norm: 1.0
@@ -42,6 +42,6 @@ deepspeed:
   config_path: "configs/ds_zero2.json"
 
 output:
-  output_dir: "./output"
+  output_dir: "./output/lora_qwen"
   save_every: 1
   log_every: 50

@@ -136,7 +136,7 @@ def run_vrf(model, processor, tokenizer, samples, prompt_tpl, max_new_tokens):
         pixel_values = p["pixel_values"].unsqueeze(0).to(DEVICE)
         grid_thw = p["image_grid_thw"].unsqueeze(0).to(DEVICE)
 
-        # 与训练一致的 chat 模板（含 image 占位符），并把单个 <|image_pad|> 展开成 64 个，
+        # 与训练一致的 chat 模板（含 image 占位符），并把单个 <|image_pad|> 展开成 output_tokens 个，
         # 与 VRF 输出的 64 个视觉 token 一一对应
         msgs = [{"role": "user", "content": [
             {"type": "image"}, {"type": "text", "text": question}]}]
@@ -146,7 +146,7 @@ def run_vrf(model, processor, tokenizer, samples, prompt_tpl, max_new_tokens):
         pad_id = tokenizer.convert_tokens_to_ids("<|image_pad|>")
         expanded = []
         for t in ids:
-            expanded.extend([pad_id] * 64 if t == pad_id else [t])
+            expanded.extend([pad_id] * model.vrf_resampler.output_tokens if t == pad_id else [t])
         enc_ids = torch.tensor([expanded], dtype=torch.long, device=DEVICE)
         enc_mask = torch.ones_like(enc_ids)
 

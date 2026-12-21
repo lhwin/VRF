@@ -2,7 +2,7 @@ model:
   qwen_model_name: "/data/models/Qwen2-VL-2B-Instruct"
   freeze_vision: true
   freeze_llm: true          # 保持 true：只冻结底模，LoRA 层单独解冻
-  use_lora: true
+  use_lora: false
   lora_r: 16
   lora_alpha: 32
   lora_dropout: 0.05
@@ -14,8 +14,8 @@ vrf:
   dt: 0.2
   diffusion_weight: 0.5
   mlp_weight: 0.5
-  output_tokens: 64
-  pool_size: 8
+  output_tokens: 256
+  # pool_size: 8
   use_hamiltonian: false
 
 data:
@@ -26,7 +26,7 @@ data:
   num_workers: 4
 
 training:
-  lr: 1e-5
+  lr: 1e-4
   weight_decay: 0.01
   batch_size: 4
   grad_accum_steps: 8
@@ -42,6 +42,6 @@ deepspeed:
   config_path: "configs/ds_zero2.json"
 
 output:
-  output_dir: "./output/lora_qwen"
+  output_dir: "/data/output/qwen_vrf_256"
   save_every: 1
   log_every: 50

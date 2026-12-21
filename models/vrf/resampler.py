@@ -63,13 +63,18 @@ class VRFResampler(nn.Module):
     def field_to_tokens(self, phi_T):
         """将稳态场转换为固定数量的token"""
         B, H, W, C = phi_T.shape
-        # 自适应平均池化到 pool_size x pool_size
+        # 输出 token 数由 output_tokens 决定：把它分解成尽量接近方形的 (ph, pw) 网格
+        n = self.output_tokens
+        ph = int(n ** 0.5)
+        while n % ph:
+            ph -= 1
+        pw = n // ph
         phi_pooled = nn.functional.adaptive_avg_pool2d(
             phi_T.permute(0, 3, 1, 2),  # [B,C,H,W]
-            (self.pool_size, self.pool_size)
-        )  # [B,C,pool_size,pool_size]
-        phi_pooled = phi_pooled.permute(0, 2, 3, 1)  # [B,pool_size,pool_size,C]
-        tokens = phi_pooled.reshape(B, -1, C)  # [B, pool_size^2, C]
+            (ph, pw)
+        )  # [B,C,ph,pw]
+        phi_pooled = phi_pooled.permute(0, 2, 3, 1)  # [B,ph,pw,C]
+        tokens = phi_pooled.reshape(B, -1, C)  # [B, output_tokens, C]
         # 可选：通过线性层调整维度
         tokens = self.token_proj(tokens)  # [B, N, hidden_dim]
         return tokens

@@ -17,9 +17,8 @@ class VRFQwen(nn.Module):
         freeze_vision= lora_config.get("freeze_vision", False)
         for param in self.qwen.parameters():
             param.requires_grad = not freeze_llm
-        if freeze_vision:
-            for param in self.qwen.visual.parameters():
-                param.requires_grad = False
+        for param in self.qwen.visual.parameters():
+            param.requires_grad = not freeze_vision
 
         # 可选：只对 LLM 挂 LoRA，视觉塔不动
         if lora_config and lora_config.get("use_lora", False):

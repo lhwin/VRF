@@ -55,7 +55,7 @@ def main():
             project="vrf-qwen",
             config=config,
             name=f"{config['model']['qwen_model_name'].split('/')[-1]}-" +
-                 f"lr{config['training']['lr']}-rev{config['training']['lambda_rev']}",
+                 f"lr{config['training']['lr']}-vitrec{config['training'].get('lambda_vit_recon', 0.1)}",
         )
 
     transform = T.Compose([
@@ -102,10 +102,10 @@ def main():
                 labels=labels,
             )
             lm_loss = outputs.loss
-            rev_loss, metrics = compute_reversibility_loss(
+            vit_recon_loss, metrics = compute_reversibility_loss(
                 phi_0, phi_T, F, model_engine.module.vrf_resampler
             )
-            loss = lm_loss + config['training']['lambda_rev'] * rev_loss
+            loss = lm_loss + config['training'].get('lambda_vit_recon', 0.1) * vit_recon_loss
 
             model_engine.backward(loss)
             # model_engine.clip_grad_norm_(config['training']['max_grad_norm'])
@@ -116,7 +116,9 @@ def main():
                 metrics_log = {
                     "loss": loss.item(),
                     "lm_loss": lm_loss.item(),
-                    "rev_loss": rev_loss.item(),
+                    "vit_recon_loss": vit_recon_loss.item(),
+                    "reverse_loss": metrics["loss_reverse_blind"],
+                    "reverse_psnr": metrics["psnr_reverse"],
                     "psnr": metrics["psnr"],
                     "lr": model_engine.optimizer.param_groups[0]["lr"],
                 }

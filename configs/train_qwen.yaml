@@ -15,7 +15,7 @@ vrf:
   diffusion_weight: 0.5
   mlp_weight: 0.5
   output_tokens: 256
-  # pool_size: 8
+  pool_size: 16
   use_hamiltonian: false
 
 data:
@@ -31,7 +31,7 @@ training:
   batch_size: 4
   grad_accum_steps: 8
   epochs: 2
-  lambda_rev: 0.1
+  lambda_vit_recon: 0.1
   warmup_steps: 500
   max_grad_norm: 1.0
   seed: 42

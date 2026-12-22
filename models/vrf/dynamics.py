@@ -50,12 +50,13 @@ class FieldDynamics(nn.Module):
         # 1. 图像力注入（交叉注意力）
         # 将 B,H,W 合并为序列
         phi_flat = phi.view(B, H*W, C).transpose(0, 1)  # [H*W, B, C]
-        F_flat = F.view(B, H*W, -1).transpose(0, 1)     # [H*W, B, D]
-        attn_out, _ = self.cross_attn(
-            query=phi_flat,
-            key=F_flat,
-            value=F_flat
-        )  # [H*W, B, C]
+        if F is None:
+            attn_out = torch.zeros_like(phi_flat)
+        else:
+            F_flat = F.view(B, H*W, -1).transpose(0, 1)
+            attn_out, _ = self.cross_attn(
+                query=phi_flat, key=F_flat, value=F_flat
+            )
         attn_out = attn_out.transpose(0, 1).view(B, H, W, C)  # [B,H,W,C]
 
         # 2. 扩散项

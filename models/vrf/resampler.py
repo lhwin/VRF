@@ -19,7 +19,12 @@ class VRFResampler(nn.Module):
                  use_hamiltonian=False):
         super().__init__()
         self.hidden_dim = hidden_dim
+        self.vit_dim = vit_dim
         self.output_tokens = output_tokens
+        if pool_size ** 2 != output_tokens:
+            raise ValueError(
+                f"pool_size^2 ({pool_size ** 2}) != output_tokens ({output_tokens})"
+            )
         self.pool_size = pool_size
 
         # 初始场投影：将ViT特征映射到场空间
@@ -35,8 +40,16 @@ class VRFResampler(nn.Module):
         else:
             self.dynamics = FieldDynamics(hidden_dim, vit_dim, diffusion_weight, mlp_weight)
 
+        # 独立逆向动力学，仅用于盲逆向诊断。
+        self.inverse_dynamics = FieldDynamics(hidden_dim, vit_dim, diffusion_weight, mlp_weight)
+
         # ODE求解器
         self.ode_solver = RevODESolver(self.dynamics, steps=ode_steps, dt=dt)
+        self.inverse_ode_solver = RevODESolver(self.inverse_dynamics, steps=ode_steps, dt=dt)
+        self.field_decoder = nn.Sequential(
+            nn.Linear(hidden_dim, hidden_dim * 2), nn.GELU(),
+            nn.Linear(hidden_dim * 2, vit_dim)
+        )
 
         # 场 -> token 转换
         self.token_proj = nn.Sequential(
@@ -60,6 +73,9 @@ class VRFResampler(nn.Module):
         phi_T = self.ode_solver(phi_0, F, reverse=reverse)
         return phi_T
 
+    def inverse_ode(self, phi_0, F=None, reverse=False):
+        return self.inverse_ode_solver(phi_0, F, reverse=reverse)
+
     def field_to_tokens(self, phi_T):
         """将稳态场转换为固定数量的token"""
         B, H, W, C = phi_T.shape
@@ -78,6 +94,9 @@ class VRFResampler(nn.Module):
         # 可选：通过线性层调整维度
         tokens = self.token_proj(tokens)  # [B, N, hidden_dim]
         return tokens
+
+    def decode_vit(self, tokens):
+        return self.field_decoder(tokens)
 
     def forward(self, F):
         """

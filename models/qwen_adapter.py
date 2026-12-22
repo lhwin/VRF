@@ -53,20 +53,29 @@ class VRFQwen(nn.Module):
     def forward(self, pixel_values, grid_thw=None,
                 input_ids=None, attention_mask=None, labels=None):
         # 1. 提取 ViT 特征
-        with torch.no_grad():
-            pixel_values = pixel_values.to(dtype=torch.bfloat16)          # [B, Np, 1176]
-            grid = grid_thw.to(torch.int64).reshape(-1, 3)                 # [B,3]
-            B, Np, D = pixel_values.shape
-            F = self.vision_encoder(
+        # with torch.no_grad():
+        pixel_values = pixel_values.to(dtype=torch.bfloat16)          # [B, Np, 1176]
+        grid = grid_thw.to(torch.int64).reshape(-1, 3)                 # [B,3]
+        B, Np, D = pixel_values.shape
+        F = self.vision_encoder(
                 pixel_values.reshape(B * Np, D),   # 所有图的 patch 拼一起
                 grid_thw=grid,                    # 每行对应一张图
             )                                     # [B*tokens_per_img, hidden]
-            tokens_per_img = F.shape[0] // B
-            F = F.reshape(B, tokens_per_img, -1)   # 给 resampler 用
+        tokens_per_img = F.shape[0] // B
+        F = F.reshape(B, tokens_per_img, -1)   # 给 resampler 用
 
 
         # 2. VRF 处理
         visual_tokens, phi_0, phi_T = self.vrf_resampler(F)  # [B,N,C]
+
+        # 赋予旋转位置编码
+        B = visual_tokens.shape[0]
+        n = visual_tokens.shape[1]
+        ph = int(n ** 0.5)
+        while n % ph: ph -= 1
+        pw = n // ph
+        fake_grid = torch.tensor([[1, 2 * ph, 2 * pw]], device=input_ids.device,
+                                dtype=torch.long).repeat(B, 1)
         visual_embeds = self.token_adapter(visual_tokens)     # [B,N,llm_dim]
 
         # 3. 准备输入嵌入
@@ -78,10 +87,14 @@ class VRFQwen(nn.Module):
         inputs_embeds[img_mask] = visual_embeds.reshape(-1, text_embeds.size(-1)).to(text_embeds.dtype)
         full_mask = attention_mask
 
+        position_ids, _ = self.qwen.model.get_rope_index(
+            input_ids=input_ids, image_grid_thw=fake_grid, attention_mask=full_mask)
+
         # 4. LLM 前向（模型主干，不自带交叉熵；loss 由 labels 交给完整模型计算）
         outputs = self.qwen(
             inputs_embeds=inputs_embeds,
             attention_mask=full_mask,
+            position_ids=position_ids,
             labels=labels,
             return_dict=True,
         )

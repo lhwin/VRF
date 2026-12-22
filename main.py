@@ -91,9 +91,8 @@ def main():
             image_grid_thw = image_grid_thw.to(device) if image_grid_thw is not None else None
             
             input_ids, attention_mask, labels = build_qa_batch(
-                questions, answers, tokenizer, processor, device, max_len=300,
+                questions, answers, tokenizer, processor, device, max_len=512,
                 num_visual_tokens=config["vrf"]["output_tokens"])
-
 
             outputs, phi_0, phi_T, F = model_engine(
                 pixel_values=pixel_values,

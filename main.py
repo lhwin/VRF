@@ -141,9 +141,10 @@ def main():
                     out = f"{config['output']['output_dir']}/ckpt/vrf_lora_epoch{epoch+1}.pt"
                 else:
                     # 原行为：只存 VRF 相关张量
+                                        # 原行为：只存 VRF 相关张量 + ViT（若 ViT 被解冻并训练）
                     sd = {k: v.detach().cpu()
                         for k, v in model_engine.module.state_dict().items()
-                        if k.startswith(('vrf_resampler', 'token_adapter'))}
+                        if k.startswith(('vrf_resampler', 'token_adapter', 'qwen.model.visual'))}
                     out = f"{config['output']['output_dir']}/ckpt/vrf_epoch{epoch+1}.pt"
 
                 os.makedirs(os.path.dirname(out), exist_ok=True)

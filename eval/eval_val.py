@@ -204,7 +204,7 @@ def main():
         model = VRFQwen(
             qwen_model_name=name,
             vrf_config=config["vrf"],
-            lora_config=config["model"] if use_lora else None,
+            lora_config=config["model"]
         )
         if args.ckpt is None:
             args.ckpt = ("output/ckpt/vrf_lora_epoch5.pt" if use_lora

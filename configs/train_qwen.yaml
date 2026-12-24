@@ -42,6 +42,6 @@ deepspeed:
   config_path: "configs/ds_zero2.json"
 
 output:
-  output_dir: "/data/output/qwen_vrf_256_add_rope"
+  output_dir: "/data/output/qwen_vrf_256_close_pool"
   save_every: 1
   log_every: 50

@@ -47,14 +47,29 @@ output:
   log_every: 50
 
 # ============================================================
-# EXPERIMENT 014 配置说明
+# EXPERIMENT 014 配置说明（已按实际代码状态更新 2026-12-24）
 # ============================================================
 # 对比对象: exp008（256 token + mRoPE，ViT frozen，VQA 62.42% / EM 71.10%）
-# 改动点（优先级2，改法A）: models/qwen_adapter.py 的 token_adapter 后增加
-#   可学习缩放系数 self.visual_scale = nn.Parameter(torch.tensor(0.05))，
-#   forward 中改为 visual_embeds = self.token_adapter(visual_tokens) * self.visual_scale。
-#   eval/eval_val.py 的 vrf_visual_embeds 需同步乘以 model.visual_scale。
-# freeze_vision 保持 true，与 exp008 一致，只验证尺度修复本身的效果，
-#   避免和 ViT 解冻的不稳定性混在一起。
-# 验证目标: visual embedding 和 text embedding 的标准差差距（此前实测约 45-90 倍）
-#   是否通过引入可学习缩放系数而缩小，VQA/EM 是否较 exp008 有提升。
+#
+# 实际改动（改法B，非最初计划的改法A）:
+#   models/qwen_adapter.py 的 token_adapter 已从单层 Linear 改为 2 层 MLP：
+#     self.token_adapter = nn.Sequential(
+#         nn.Linear(vrf_config['hidden_dim'], self.qwen.config.hidden_size),
+#         nn.GELU(),
+#         nn.Linear(self.qwen.config.hidden_size, self.qwen.config.hidden_size),
+#     )
+#   forward 中仍是 visual_embeds = self.token_adapter(visual_tokens)，
+#   没有引入 visual_scale 可学习缩放参数（当初讨论的"改法A"未采用）。
+#   用更深的非线性投影代替单层线性层，让模型自己学习把 resampler 输出
+#   映射到合适的 LLM embedding 尺度，而不是显式乘一个标量。
+#
+# 其他现状说明:
+#   - models/vrf/resampler.py 当前 pool（adaptive_avg_pool2d）仍处于启用状态，
+#     与 exp012 的"关闭 pool"相反；token_proj 末端的 LayerNorm 也仍保留，
+#     优先级3（去 LayerNorm）尚未应用到这组实验。
+#   - main.py 已包含优先级1的分组学习率逻辑（ViT 用 lr*0.1），但本实验
+#     freeze_vision=true，ViT 不参与训练，分组逻辑在此实验中为空操作，不影响结果。
+#
+# freeze_vision 保持 true，与 exp008 一致。
+# 验证目标: 2层 MLP token_adapter（相比 exp008 的单层 Linear）是否能让
+#   visual embedding 更好地适配 LLM 的输入分布，VQA/EM 是否较 exp008 有提升。

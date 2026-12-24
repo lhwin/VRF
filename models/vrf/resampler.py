@@ -65,18 +65,18 @@ class VRFResampler(nn.Module):
         B, H, W, C = phi_T.shape
         # 输出 token 数由 output_tokens 决定：把它分解成尽量接近方形的 (ph, pw) 网格
         n = self.output_tokens
-        # ph = int(n ** 0.5)
-        # while n % ph:
-        #     ph -= 1
-        # pw = n // ph
-        # phi_pooled = nn.functional.adaptive_avg_pool2d(
-        #     phi_T.permute(0, 3, 1, 2),  # [B,C,H,W]
-        #     (ph, pw)
-        # )  # [B,C,ph,pw]
-        # phi_pooled = phi_pooled.permute(0, 2, 3, 1)  # [B,ph,pw,C]
-        # tokens = phi_pooled.reshape(B, -1, C)  # [B, output_tokens, C]
+        ph = int(n ** 0.5)
+        while n % ph:
+            ph -= 1
+        pw = n // ph
+        phi_pooled = nn.functional.adaptive_avg_pool2d(
+            phi_T.permute(0, 3, 1, 2),  # [B,C,H,W]
+            (ph, pw)
+        )  # [B,C,ph,pw]
+        phi_pooled = phi_pooled.permute(0, 2, 3, 1)  # [B,ph,pw,C]
+        tokens = phi_pooled.reshape(B, -1, C)  # [B, output_tokens, C]
         # 可选：通过线性层调整维度
-        tokens = phi_T.reshape(B, -1, C)
+        # tokens = phi_T.reshape(B, -1, C)
         tokens = self.token_proj(tokens)  # [B, N, hidden_dim]
         return tokens
 

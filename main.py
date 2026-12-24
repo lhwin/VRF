@@ -36,7 +36,21 @@ def main():
     processor.image_processor.min_pixels = 448 * 448   # 200704
     processor.image_processor.max_pixels = 448 * 448
     
-    trainable = [p for p in model.parameters() if p.requires_grad]
+    # trainable = [p for p in model.parameters() if p.requires_grad]
+    # 替换原来的 trainable = [p for p in model.parameters() if p.requires_grad]
+    vit_params, other_params = [], []
+    for n, p in model.named_parameters():
+        if not p.requires_grad:
+            continue
+        if n.startswith("qwen.model.visual."):
+            vit_params.append(p)
+        else:
+            other_params.append(p)
+
+    trainable = [
+        {"params": other_params, "lr": config['training']['lr']},
+        {"params": vit_params, "lr": float(config['training']['lr']) * 0.1},  # ViT 用更小学习率
+    ]
     ds_config = json.load(open(config['deepspeed']['config_path']))
 
     model_engine, optimizer, _, _ = deepspeed.initialize(
@@ -51,13 +65,14 @@ def main():
     use_wandb = model_engine.local_rank == 0
     if use_wandb:
         import wandb
+        exp_tag = config['output']['output_dir'].rstrip('/').split('/')[-1]
         wandb.init(
             project="vrf-qwen",
             config=config,
-            name=f"{config['model']['qwen_model_name'].split('/')[-1]}-" +
-                 f"lr{config['training']['lr']}-rev{config['training']['lambda_rev']}",
+            name=f"{exp_tag}-" +
+                f"{config['model']['qwen_model_name'].split('/')[-1]}-" +
+                f"lr{config['training']['lr']}-rev{config['training']['lambda_rev']}",
         )
-
     transform = T.Compose([
         T.Resize((config['data']['image_size'], config['data']['image_size'])),
         T.ToTensor(),

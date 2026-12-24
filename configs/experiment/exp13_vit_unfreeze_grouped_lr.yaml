@@ -1,0 +1,58 @@
+model:
+  qwen_model_name: "/data/models/Qwen2-VL-2B-Instruct"
+  freeze_vision: false
+  freeze_llm: true
+  use_lora: false
+  lora_r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  lora_target_modules: ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+
+vrf:
+  hidden_dim: 256
+  ode_steps: 5
+  dt: 0.2
+  diffusion_weight: 0.5
+  mlp_weight: 0.5
+  output_tokens: 256
+  pool_size: 16
+  use_hamiltonian: false
+
+data:
+  data_root: "/data/coco"
+  ann_file: "/data/coco/annotations/vqa_train.json"
+  ques_file: "/data/coco/annotations/vqa_questions.json"
+  image_size: 448
+  num_workers: 4
+
+training:
+  lr: 1e-4
+  vit_lr: 1e-5          # 新增：ViT 分组学习率，为主学习率的 0.1 倍，需配合 main.py 的参数分组改动
+  weight_decay: 0.01
+  batch_size: 4
+  grad_accum_steps: 8
+  epochs: 2
+  lambda_rev: 0.1
+  warmup_steps: 500
+  max_grad_norm: 1.0
+  seed: 42
+  fp16: false
+  bf16: true
+
+deepspeed:
+  config_path: "configs/ds_zero2.json"
+
+output:
+  output_dir: "/data/output/qwen_vrf_256_exp13_vit_grouped_lr"
+  save_every: 1
+  log_every: 50
+
+# ============================================================
+# EXPERIMENT 013 配置说明
+# ============================================================
+# 对比对象: exp011（ViT 解冻，VQA 33.68% / EM 37.60%，崩溃）
+# 改动点（优先级1）: ViT 参数组使用独立的小学习率（vit_lr = lr * 0.1），
+#   需要在 main.py 中把 trainable 参数按 "qwen.model.visual." 前缀分组，
+#   分别传入不同的 lr 给 DeepSpeed optimizer param_groups。
+# 验证目标: 分组学习率是否能避免 ViT 预训练权重被破坏性更新，
+#   从而让 freeze_vision=false 时的 VQA 分数回到 58-62% 区间而非崩到 33%。

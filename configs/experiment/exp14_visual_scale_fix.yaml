@@ -1,0 +1,60 @@
+model:
+  qwen_model_name: "/data/models/Qwen2-VL-2B-Instruct"
+  freeze_vision: true
+  freeze_llm: true
+  use_lora: false
+  lora_r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  lora_target_modules: ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+
+vrf:
+  hidden_dim: 256
+  ode_steps: 5
+  dt: 0.2
+  diffusion_weight: 0.5
+  mlp_weight: 0.5
+  output_tokens: 256
+  pool_size: 16
+  use_hamiltonian: false
+
+data:
+  data_root: "/data/coco"
+  ann_file: "/data/coco/annotations/vqa_train.json"
+  ques_file: "/data/coco/annotations/vqa_questions.json"
+  image_size: 448
+  num_workers: 4
+
+training:
+  lr: 1e-4
+  weight_decay: 0.01
+  batch_size: 4
+  grad_accum_steps: 8
+  epochs: 2
+  lambda_rev: 0.1
+  warmup_steps: 500
+  max_grad_norm: 1.0
+  seed: 42
+  fp16: false
+  bf16: true
+
+deepspeed:
+  config_path: "configs/ds_zero2.json"
+
+output:
+  output_dir: "/data/output/qwen_vrf_256_exp14_visual_scale_fix"
+  save_every: 1
+  log_every: 50
+
+# ============================================================
+# EXPERIMENT 014 配置说明
+# ============================================================
+# 对比对象: exp008（256 token + mRoPE，ViT frozen，VQA 62.42% / EM 71.10%）
+# 改动点（优先级2，改法A）: models/qwen_adapter.py 的 token_adapter 后增加
+#   可学习缩放系数 self.visual_scale = nn.Parameter(torch.tensor(0.05))，
+#   forward 中改为 visual_embeds = self.token_adapter(visual_tokens) * self.visual_scale。
+#   eval/eval_val.py 的 vrf_visual_embeds 需同步乘以 model.visual_scale。
+# freeze_vision 保持 true，与 exp008 一致，只验证尺度修复本身的效果，
+#   避免和 ViT 解冻的不稳定性混在一起。
+# 验证目标: visual embedding 和 text embedding 的标准差差距（此前实测约 45-90 倍）
+#   是否通过引入可学习缩放系数而缩小，VQA/EM 是否较 exp008 有提升。

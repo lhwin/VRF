@@ -49,6 +49,12 @@ class VRFQwen(nn.Module):
             self.qwen.config.hidden_size
         )
 
+        # self.token_adapter = nn.Sequential(
+        #     nn.Linear(vrf_config['hidden_dim'], self.qwen.config.hidden_size),
+        #     nn.GELU(),
+        #     nn.Linear(self.qwen.config.hidden_size, self.qwen.config.hidden_size),
+        # )
+
     def forward(self, pixel_values, grid_thw=None,
                 input_ids=None, attention_mask=None, labels=None):
         # 1. 提取 ViT 特征

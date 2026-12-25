@@ -44,10 +44,9 @@ class VRFQwen(nn.Module):
         self.vrf_resampler = VRFResampler(**vrf_config)
 
         # 将 VRF 的 token 投影到 LLM 的嵌入维度
-        self.token_adapter = nn.Sequential(
-            nn.Linear(vrf_config['hidden_dim'], self.qwen.config.hidden_size),
-            nn.GELU(),
-            nn.Linear(self.qwen.config.hidden_size, self.qwen.config.hidden_size),
+        self.token_adapter = nn.Linear(
+            vrf_config['hidden_dim'],
+            self.qwen.config.hidden_size
         )
 
     def forward(self, pixel_values, grid_thw=None,

@@ -39,10 +39,7 @@ class VRFResampler(nn.Module):
         self.ode_solver = RevODESolver(self.dynamics, steps=ode_steps, dt=dt)
 
         # 场 -> token 转换
-        self.token_proj = nn.Sequential(
-            nn.Linear(hidden_dim, hidden_dim),
-            nn.LayerNorm(hidden_dim)
-        )
+        self.token_proj = nn.Linear(hidden_dim, hidden_dim)
 
     # def init_field(self, F):
     #     """从ViT特征初始化场 ϕ_0"""
